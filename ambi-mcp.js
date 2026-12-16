@@ -1,30 +1,34 @@
+#!/usr/bin/env node
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import fs from "fs/promises";
 import path from "path";
 import { fileURLToPath } from "url";
+import { patchSection } from "./patch-section.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const BRAIN_PATH = path.join(__dirname, "..", "extension-brain.md");
+// The context file is personal: keep it out of git. Point several AI tools at the
+// same file with AMBI_BRAIN_PATH and they share one context.
+const BRAIN_PATH = process.env.AMBI_BRAIN_PATH ?? path.join(__dirname, "brain.md");
 
 const server = new McpServer({ name: "ambi-mcp", version: "1.0.0" });
+const text = (value) => ({ content: [{ type: "text", text: value }] });
+
+async function readBrain() {
+  try {
+    return await fs.readFile(BRAIN_PATH, "utf-8");
+  } catch (err) {
+    if (err.code === "ENOENT") return "";
+    throw err;
+  }
+}
 
 server.tool(
   "read_context",
   "Read the current build context. Call this at the start of every session before touching any code.",
   {},
-  async () => {
-    try {
-      const content = await fs.readFile(BRAIN_PATH, "utf-8");
-      return { content: [{ type: "text", text: content }] };
-    } catch (err) {
-      if (err.code === "ENOENT") {
-        return { content: [{ type: "text", text: "# Extension Brain\n\nNo context yet. Start fresh." }] };
-      }
-      throw new Error(`read_context failed: ${err.message}`);
-    }
-  }
+  async () => text((await readBrain()) || "# Build Context\n\nNo context yet. Start fresh.")
 );
 
 server.tool(
@@ -32,51 +36,23 @@ server.tool(
   "Update the build context. Call this after every significant decision, completed task, or when tokens are running low.",
   { content: z.string().describe("Full updated markdown. Always write the entire file — this overwrites.") },
   async ({ content }) => {
-    try {
-      await fs.writeFile(BRAIN_PATH, content, "utf-8");
-      return { content: [{ type: "text", text: `Written. ${content.length} chars saved.` }] };
-    } catch (err) {
-      throw new Error(`write_context failed: ${err.message}`);
-    }
+    await fs.writeFile(BRAIN_PATH, content, "utf-8");
+    return text(`Written. ${content.length} chars saved.`);
   }
 );
 
 server.tool(
   "patch_context",
-  "Add or update a specific section in the build context without rewriting the entire file. Pass the section heading (e.g. '## AMBGTM') and the new content for that section.",
+  "Add or update one section of the build context without rewriting the whole file. Pass the section heading (e.g. '## Decisions') and the new content for that section.",
   {
-    section: z.string().describe("The markdown heading to find or create, e.g. '## AMBGTM'"),
-    content: z.string().describe("The new content to place under that section heading")
+    section: z.string().describe("The markdown heading to find or create, e.g. '## Decisions'"),
+    content: z.string().describe("The new content to place under that heading"),
   },
   async ({ section, content }) => {
-    try {
-      let existing = "";
-      try {
-        existing = await fs.readFile(BRAIN_PATH, "utf-8");
-      } catch (err) {
-        if (err.code !== "ENOENT") throw err;
-      }
-
-      const escaped = section.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const sectionPattern = new RegExp(
-        `(${escaped}\\n)([\\s\\S]*?)(?=\\n## |\\n# |$)`,
-        "m"
-      );
-
-      let updated;
-      if (sectionPattern.test(existing)) {
-        updated = existing.replace(sectionPattern, `$1${content}\n`);
-      } else {
-        updated = existing.trimEnd() + `\n\n${section}\n${content}\n`;
-      }
-
-      await fs.writeFile(BRAIN_PATH, updated, "utf-8");
-      return { content: [{ type: "text", text: `Patched "${section}". File is now ${updated.length} chars.` }] };
-    } catch (err) {
-      throw new Error(`patch_context failed: ${err.message}`);
-    }
+    const updated = patchSection(await readBrain(), section, content);
+    await fs.writeFile(BRAIN_PATH, updated, "utf-8");
+    return text(`Patched "${section}". File is now ${updated.length} chars.`);
   }
 );
 
-const transport = new StdioServerTransport();
-await server.connect(transport);
+await server.connect(new StdioServerTransport());

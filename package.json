@@ -1,15 +1,12 @@
 {
   "name": "ambi-mcp",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
-  "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
-  },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "description": "A small MCP server that gives AI coding tools one shared, persistent project context.",
   "type": "module",
+  "main": "ambi-mcp.js",
+  "bin": { "ambi-mcp": "./ambi-mcp.js" },
+  "scripts": { "start": "node ambi-mcp.js", "test": "node --test" },
+  "license": "ISC",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
     "zod": "^4.3.6"

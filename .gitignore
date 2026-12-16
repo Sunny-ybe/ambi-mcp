@@ -1,0 +1,7 @@
+node_modules/
+.DS_Store
+.env*
+
+# Personal context files
+brain.md
+*-brain.md
